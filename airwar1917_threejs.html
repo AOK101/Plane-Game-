@@ -1,0 +1,1536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Air War 1917 — Western Front</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:#000;overflow:hidden;width:100vw;height:100vh;}
+#wrap{position:relative;width:100%;height:100vh;outline:none;cursor:crosshair;}
+#c{position:absolute;inset:0;display:block;width:100%;height:100%;}
+#kills{position:absolute;top:14px;left:16px;font-family:serif;font-size:1.1rem;color:#cc4422;font-style:italic;text-shadow:0 1px 4px #000;pointer-events:none;z-index:10;}
+#hprow{position:absolute;top:14px;right:16px;display:flex;flex-direction:column;align-items:flex-end;gap:4px;pointer-events:none;z-index:10;}
+#hptxt{font-family:serif;font-size:.8rem;color:#ccc;font-style:italic;text-shadow:0 1px 3px #000;}
+#hpbg{width:155px;height:10px;background:rgba(0,0,0,0.5);border:1px solid rgba(255,255,255,0.3);border-radius:2px;}
+#hpfill{height:100%;width:100%;background:linear-gradient(to right,#1e9e00,#6ac400);transition:width .2s,background .3s;border-radius:2px;}
+#sta{position:absolute;top:36px;right:16px;font-family:serif;font-size:.72rem;color:#bbb;font-style:italic;pointer-events:none;z-index:10;text-shadow:0 1px 3px #000;}
+#bwarn{position:absolute;top:56px;right:16px;font-family:serif;font-size:.72rem;color:#ffcc44;font-style:italic;pointer-events:none;z-index:10;display:none;text-shadow:0 0 6px #aa8800;}
+#spd{position:absolute;bottom:30px;left:16px;font-family:serif;font-size:.7rem;color:#aaa;font-style:italic;pointer-events:none;z-index:10;}
+#ctrl{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);font-family:serif;font-size:.67rem;color:rgba(200,200,200,0.75);font-style:italic;white-space:nowrap;pointer-events:none;z-index:10;text-shadow:0 1px 3px #000;}
+#sov{position:absolute;inset:0;background:radial-gradient(ellipse at center,#1a1208,#000);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:20;}
+#sov h1{font-family:serif;font-size:2.7rem;color:#b02818;text-shadow:0 0 35px #7a1800;letter-spacing:5px;margin-bottom:8px;}
+#sov p{font-family:serif;font-size:.95rem;color:#6a5a45;letter-spacing:6px;font-style:italic;text-transform:uppercase;margin-bottom:30px;}
+#dov{position:absolute;inset:0;background:radial-gradient(ellipse at center,#180000,#000);display:none;flex-direction:column;align-items:center;justify-content:center;z-index:20;}
+#dov h1{font-family:serif;font-size:2.4rem;color:#7a0000;text-shadow:0 0 40px #aa0000;margin-bottom:12px;letter-spacing:4px;}
+#dov p{font-family:serif;font-size:.88rem;color:#6a5a45;font-style:italic;letter-spacing:2px;margin-bottom:26px;text-align:center;}
+.btn{font-family:serif;font-size:1rem;color:#b8a888;border:1px solid #4a3010;padding:11px 34px;background:transparent;cursor:pointer;letter-spacing:3px;text-transform:uppercase;font-style:italic;}
+.btn:hover{border-color:#a02800;color:#e8d8b8;}
+#smk{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 40%,rgba(60,60,60,.5),transparent 70%);transition:opacity 1s;z-index:6;}
+#fir{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 40%,rgba(200,80,0,.38),rgba(180,0,0,.12) 40%,transparent 70%);z-index:6;}
+</style>
+</head>
+<body>
+<div id="wrap" tabindex="0">
+  <canvas id="c"></canvas>
+  <div id="smk"></div><div id="fir"></div>
+  <div id="kills">Kills: 0</div>
+  <div id="hprow">
+    <div id="hptxt">3000 / 3000</div>
+    <div id="hpbg"><div id="hpfill"></div></div>
+  </div>
+  <div id="sta">Guns Ready</div>
+  <div id="bwarn">&#9888; BARRAGE BALLOONS AHEAD</div>
+  <div id="spd">Normal Speed</div>
+  <div id="ctrl">A &mdash; Bank Left &nbsp;|&nbsp; D &mdash; Bank Right &nbsp;|&nbsp; W &mdash; Dive &nbsp;|&nbsp; S &mdash; Climb &nbsp;|&nbsp; Shift &mdash; Boost &nbsp;|&nbsp; Click &mdash; Fire &nbsp;|&nbsp; Space &mdash; Bomb</div>
+  <div id="sov">
+    <h1>Air War</h1>
+    <p>Western Front &mdash; 1917</p>
+    <button class="btn" id="sbtn">Take Flight</button>
+  </div>
+  <div id="dov">
+    <h1>You Have Fallen</h1>
+    <p>Your aircraft fell into the fields.<br>The war goes on without you.</p>
+    <button class="btn" id="rbtn">Fly Again</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ── CONSTANTS ────────────────────────────────────────────────────────────────
+const BX=1800, BZMIN=0, BZMAX=3600, WM=380;
+const MAX_HP=3000;
+const AGGRO_RADIUS=500;
+
+// ── HELPERS ──────────────────────────────────────────────────────────────────
+const rnd=(a,b)=>Math.random()*(b-a)+a;
+const rndI=(a,b)=>Math.floor(rnd(a,b+1));
+const clp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+function tAt(wx,wz){
+  const x=wx/120, z=wz/120;
+  return Math.sin(x*.7+1.1)*Math.cos(z*.6+.8)*18
+        +Math.sin(x*1.8+z*1.4+.5)*7
+        +Math.cos(x*1.2-z*.9+1.2)*4
+        +Math.sin(x*3.5+z*3.)*1.5;
+}
+
+// ── THREE.JS SETUP ────────────────────────────────────────────────────────────
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x8ab8d0, 0.00045);
+
+const camera = new THREE.PerspectiveCamera(65, window.innerWidth/window.innerHeight, 1, 8000);
+scene.add(camera);
+
+function onResize(){
+  renderer.setSize(window.innerWidth,window.innerHeight);
+  camera.aspect=window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+onResize();
+window.addEventListener('resize',onResize);
+
+// ── LIGHTING ──────────────────────────────────────────────────────────────────
+const ambientLight = new THREE.AmbientLight(0xb0c8e0, 0.6);
+scene.add(ambientLight);
+
+const sunLight = new THREE.DirectionalLight(0xfff5d0, 1.4);
+sunLight.position.set(800, 600, -400);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048,2048);
+sunLight.shadow.camera.near = 1;
+sunLight.shadow.camera.far = 4000;
+sunLight.shadow.camera.left = -1200;
+sunLight.shadow.camera.right = 1200;
+sunLight.shadow.camera.top = 1200;
+sunLight.shadow.camera.bottom = -1200;
+scene.add(sunLight);
+
+const fillLight = new THREE.DirectionalLight(0x6080a0, 0.35);
+fillLight.position.set(-400, 200, 600);
+scene.add(fillLight);
+
+// ── SKY (gradient sphere) ──────────────────────────────────────────────────────
+function buildSky(){
+  // Vertex-colored sky sphere
+  const skyGeo = new THREE.SphereGeometry(5000, 16, 8);
+  skyGeo.scale(-1,1,1); // inside-out
+  const skyMat = new THREE.MeshBasicMaterial({vertexColors:true, fog:false, depthWrite:false});
+  // Color gradient by Y
+  const pos = skyGeo.attributes.position;
+  const colors = new Float32Array(pos.count*3);
+  const c0 = new THREE.Color(0x081828);
+  const c1 = new THREE.Color(0x1e60a8);
+  const c2 = new THREE.Color(0x58aad8);
+  const c3 = new THREE.Color(0xc0dcf0);
+  for(let i=0;i<pos.count;i++){
+    const y=pos.getY(i);
+    const n=clp((y+5000)/10000,0,1);
+    let col;
+    if(n>0.7) col=c0.clone().lerp(c1,(n-0.7)/0.3);
+    else if(n>0.4) col=c1.clone().lerp(c2,(n-0.4)/0.3);
+    else col=c2.clone().lerp(c3,n/0.4);
+    colors[i*3]=col.r; colors[i*3+1]=col.g; colors[i*3+2]=col.b;
+  }
+  skyGeo.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  const sky=new THREE.Mesh(skyGeo,skyMat);
+  sky.renderOrder=-1;
+  scene.add(sky);
+
+  // Sun billboard
+  const sunMat = new THREE.SpriteMaterial({color:0xfffbe0, fog:false});
+  const sun = new THREE.Sprite(sunMat);
+  sun.scale.set(180,180,1);
+  sun.position.set(2200,1200,-2800);
+  scene.add(sun);
+
+  // Sun glow
+  const glowMat = new THREE.SpriteMaterial({color:0xffe8a0, opacity:0.25, transparent:true, fog:false});
+  const glow = new THREE.Sprite(glowMat);
+  glow.scale.set(600,600,1);
+  glow.position.copy(sun.position);
+  scene.add(glow);
+}
+
+// ── GROUND ────────────────────────────────────────────────────────────────────
+let groundMesh;
+function buildGround(){
+  const W=120, H=60; // segments
+  const geo = new THREE.PlaneGeometry(BX*2, BZMAX, W, H);
+  geo.rotateX(-Math.PI/2);
+  const pos = geo.attributes.position;
+  // Apply terrain height
+  for(let i=0;i<pos.count;i++){
+    const x=pos.getX(i), z=pos.getZ(i);
+    const wz=z+BZMAX/2;
+    pos.setY(i, tAt(x,wz));
+  }
+  geo.computeVertexNormals();
+
+  // Vertex colors for patchwork fields
+  const colors = new Float32Array(pos.count*3);
+  const fieldColors=[
+    new THREE.Color(0x4a5e28),new THREE.Color(0x526830),
+    new THREE.Color(0x5a6820),new THREE.Color(0x3e5420),
+    new THREE.Color(0x4e6228),new THREE.Color(0x405218),
+    new THREE.Color(0x4a4818),new THREE.Color(0x3a5018),
+  ];
+  for(let i=0;i<pos.count;i++){
+    const x=pos.getX(i), z=pos.getZ(i);
+    const patchX=Math.floor((x+BX)/400);
+    const patchZ=Math.floor((z+BZMAX/2)/400);
+    const idx=(patchX*7+patchZ*13)%fieldColors.length;
+    const col=fieldColors[idx];
+    // Slight variation
+    const v=rnd(-0.04,0.04);
+    colors[i*3]=clp(col.r+v,0,1);
+    colors[i*3+1]=clp(col.g+v,0,1);
+    colors[i*3+2]=clp(col.b+v*0.5,0,1);
+  }
+  geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
+
+  const mat = new THREE.MeshLambertMaterial({vertexColors:true});
+  groundMesh = new THREE.Mesh(geo,mat);
+  groundMesh.position.set(0,0,BZMAX/2);
+  groundMesh.receiveShadow=true;
+  scene.add(groundMesh);
+
+  // Road lines (flat strips)
+  addRoadStrip(0, -BX, BZMAX, 0, 8, 0x8a7040);    // N-S road
+  addRoadStrip(-BX, BZMAX/2, BX*2, 0, 8, 0x8a7040); // E-W road
+}
+
+function addRoadStrip(startX,startZ,length,angle,width,color){
+  const geo = new THREE.PlaneGeometry(width, length);
+  geo.rotateX(-Math.PI/2);
+  const mat = new THREE.MeshLambertMaterial({color, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-1});
+  const mesh = new THREE.Mesh(geo,mat);
+  mesh.position.set(startX+length*Math.sin(angle)/2, 0.3, startZ+length*Math.cos(angle)/2);
+  mesh.rotation.y=angle;
+  scene.add(mesh);
+}
+
+// ── BIPLANE MODEL BUILDER ──────────────────────────────────────────────────────
+function buildBiplane(isPlayer){
+  const group = new THREE.Group();
+  const bodyColor = isPlayer ? 0xddd8c0 : 0xcc2200;
+  const darkColor  = isPlayer ? 0x888070 : 0x881000;
+  const wingColor  = isPlayer ? 0xbeb8a0 : 0xaa1400;
+
+  const bodyMat  = new THREE.MeshLambertMaterial({color:bodyColor});
+  const darkMat  = new THREE.MeshLambertMaterial({color:darkColor});
+  const wingMat  = new THREE.MeshLambertMaterial({color:wingColor});
+  const strutMat = new THREE.MeshLambertMaterial({color:0x1e1c14});
+  const propMat  = new THREE.MeshLambertMaterial({color:0x3a2810});
+
+  // Fuselage - tapered box
+  const fusGeo = new THREE.BoxGeometry(10, 10, 80);
+  const fus = new THREE.Mesh(fusGeo, bodyMat);
+  fus.castShadow=true;
+  group.add(fus);
+
+  // Nose cowl (octagonal cylinder)
+  const cowlGeo = new THREE.CylinderGeometry(6,7,20,8);
+  cowlGeo.rotateX(Math.PI/2);
+  const cowl = new THREE.Mesh(cowlGeo, darkMat);
+  cowl.position.set(0,0,50);
+  cowl.castShadow=true;
+  group.add(cowl);
+
+  // Upper wing
+  const uwGeo = new THREE.BoxGeometry(96, 2, 18);
+  const uw = new THREE.Mesh(uwGeo, wingMat);
+  uw.position.set(0,10,-5);
+  uw.castShadow=true;
+  group.add(uw);
+
+  // Lower wing (slightly shorter)
+  const lwGeo = new THREE.BoxGeometry(76, 2, 14);
+  const lw = new THREE.Mesh(lwGeo, wingMat);
+  lw.position.set(0,-4,-5);
+  lw.castShadow=true;
+  group.add(lw);
+
+  // Wing struts (4 vertical between upper and lower)
+  const strutPositions = [-28,-10,10,28];
+  strutPositions.forEach(sx=>{
+    const sg = new THREE.BoxGeometry(2,16,2);
+    const s = new THREE.Mesh(sg, strutMat);
+    s.position.set(sx,3,-5);
+    group.add(s);
+  });
+
+  // Diagonal cross-bracing wires (thin)
+  const wireMat = new THREE.LineBasicMaterial({color:0x1e1c14, opacity:0.7, transparent:true});
+  [[-28,10,28,-4],[-28,-4,28,10]].forEach(([x1,y1,x2,y2])=>{
+    const wg = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(x1,y1,-5), new THREE.Vector3(x2,y2,-5)
+    ]);
+    scene.add(new THREE.Line(wg, wireMat)); // will be re-added per plane via group
+    group.add(new THREE.Line(wg.clone(), wireMat.clone()));
+  });
+
+  // Tail horizontal stabilizer
+  const tailHGeo = new THREE.BoxGeometry(48, 2, 12);
+  const tailH = new THREE.Mesh(tailHGeo, wingMat);
+  tailH.position.set(0,-2,-44);
+  tailH.castShadow=true;
+  group.add(tailH);
+
+  // Tail vertical fin
+  const tailVGeo = new THREE.BoxGeometry(2, 18, 14);
+  const tailV = new THREE.Mesh(tailVGeo, bodyMat);
+  tailV.position.set(0,8,-44);
+  tailV.castShadow=true;
+  group.add(tailV);
+
+  // Propeller hub
+  const hubGeo = new THREE.CylinderGeometry(3,3,4,8);
+  hubGeo.rotateX(Math.PI/2);
+  const hub = new THREE.Mesh(hubGeo, darkMat);
+  hub.position.set(0,0,62);
+  group.add(hub);
+
+  // Propeller blades
+  const propGroup = new THREE.Group();
+  propGroup.position.set(0,0,62);
+  const b1Geo = new THREE.BoxGeometry(3, 24, 2);
+  const b1 = new THREE.Mesh(b1Geo, propMat);
+  propGroup.add(b1);
+  const b2Geo = new THREE.BoxGeometry(3, 24, 2);
+  const b2 = new THREE.Mesh(b2Geo, propMat);
+  b2.rotation.z = Math.PI/2;
+  propGroup.add(b2);
+  propGroup.name = 'propeller';
+  group.add(propGroup);
+
+  // Ailerons (movable control surfaces stored by name)
+  const leftAileronGeo = new THREE.BoxGeometry(20, 2, 8);
+  const leftAileron = new THREE.Mesh(leftAileronGeo, wingMat);
+  leftAileron.position.set(-38,10,-1);
+  leftAileron.name = 'leftAileron';
+  group.add(leftAileron);
+
+  const rightAileronGeo = new THREE.BoxGeometry(20, 2, 8);
+  const rightAileron = new THREE.Mesh(rightAileronGeo, wingMat);
+  rightAileron.position.set(38,10,-1);
+  rightAileron.name = 'rightAileron';
+  group.add(rightAileron);
+
+  // Scale: enemies slightly smaller
+  group.scale.setScalar(isPlayer ? 0.55 : 0.50);
+
+  return group;
+}
+
+// ── TANK MODEL BUILDER ────────────────────────────────────────────────────────
+function buildTank(isAlly){
+  const group = new THREE.Group();
+  const hullColor = isAlly ? 0x4a5830 : 0x484830;
+  const turretColor = isAlly ? 0x3c4c24 : 0x3a3c20;
+
+  const hullMat = new THREE.MeshLambertMaterial({color:hullColor});
+  const turretMat = new THREE.MeshLambertMaterial({color:turretColor});
+  const darkMat = new THREE.MeshLambertMaterial({color:0x1a1408});
+  const barrelMat = new THREE.MeshLambertMaterial({color:0x282420});
+
+  // Hull
+  const hullGeo = new THREE.BoxGeometry(22,8,32);
+  const hull = new THREE.Mesh(hullGeo, hullMat);
+  group.add(hull);
+
+  // Turret
+  const turretGeo = new THREE.BoxGeometry(14,8,14);
+  const turret = new THREE.Mesh(turretGeo, turretMat);
+  turret.position.set(0,8,0);
+  group.add(turret);
+
+  // Barrel
+  const barrelGeo = new THREE.CylinderGeometry(1.2,1.5,22,6);
+  barrelGeo.rotateX(Math.PI/2);
+  const barrel = new THREE.Mesh(barrelGeo, barrelMat);
+  barrel.position.set(0,8,18);
+  group.add(barrel);
+
+  // Wheels (3 per side)
+  const wheelGeo = new THREE.CylinderGeometry(3.5,3.5,3,8);
+  wheelGeo.rotateZ(Math.PI/2);
+  const wheelMat = new THREE.MeshLambertMaterial({color:0x1a1408});
+  [-12,-2,10].forEach(wz=>{
+    [-12,12].forEach(wx=>{
+      const w = new THREE.Mesh(wheelGeo, wheelMat);
+      w.position.set(wx,-3.5,wz);
+      group.add(w);
+    });
+  });
+
+  group.scale.setScalar(1);
+  return group;
+}
+
+// ── BALLOON MODEL ─────────────────────────────────────────────────────────────
+function buildBalloon(){
+  const group = new THREE.Group();
+  const envGeo = new THREE.SphereGeometry(28,12,8);
+  envGeo.scale(1,0.65,1);
+  const envMat = new THREE.MeshLambertMaterial({color:0xa09878});
+  const env = new THREE.Mesh(envGeo, envMat);
+  group.add(env);
+
+  // Ribs
+  const ribMat = new THREE.LineBasicMaterial({color:0x5a5038,opacity:0.6,transparent:true});
+  for(let i=-2;i<=2;i++){
+    const ribPts=[];
+    for(let a=0;a<Math.PI*2;a+=0.3){
+      ribPts.push(new THREE.Vector3(Math.cos(a)*28*0.9, i*5*0.65, Math.sin(a)*28*0.9));
+    }
+    ribPts.push(ribPts[0].clone());
+    const ribGeo=new THREE.BufferGeometry().setFromPoints(ribPts);
+    group.add(new THREE.Line(ribGeo, ribMat));
+  }
+
+  // Basket
+  const basketGeo = new THREE.BoxGeometry(8,5,8);
+  const basketMat = new THREE.MeshLambertMaterial({color:0x5a4020});
+  const basket = new THREE.Mesh(basketGeo, basketMat);
+  basket.position.set(0,-22,0);
+  group.add(basket);
+
+  return group;
+}
+
+// ── TREE BUILDER ─────────────────────────────────────────────────────────────
+function buildTree(r,h){
+  const group = new THREE.Group();
+  const trunkMat = new THREE.MeshLambertMaterial({color:0x3a2810});
+  const leafMat  = new THREE.MeshLambertMaterial({color:0x1a3408});
+
+  const trunkGeo = new THREE.CylinderGeometry(r*0.2, r*0.3, h*0.35, 6);
+  const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+  trunk.position.set(0, h*0.175, 0);
+  group.add(trunk);
+
+  const leafGeo = new THREE.SphereGeometry(r, 6, 5);
+  leafGeo.scale(1, 1.2, 1);
+  const leaf = new THREE.Mesh(leafGeo, leafMat);
+  leaf.position.set(0, h*0.5, 0);
+  group.add(leaf);
+
+  return group;
+}
+
+// ── BARN BUILDER ─────────────────────────────────────────────────────────────
+function buildBarn(){
+  const group = new THREE.Group();
+  const wallMat  = new THREE.MeshLambertMaterial({color:0x8a5030});
+  const roofMat  = new THREE.MeshLambertMaterial({color:0x5a2818});
+  const doorMat  = new THREE.MeshLambertMaterial({color:0x2a1808});
+
+  const wallGeo = new THREE.BoxGeometry(32,20,18);
+  const wall = new THREE.Mesh(wallGeo, wallMat);
+  wall.position.set(0,10,0);
+  group.add(wall);
+
+  // Gambrel roof (use prism-like shape)
+  const roofGeo = new THREE.BoxGeometry(36,12,22);
+  const roof = new THREE.Mesh(roofGeo, roofMat);
+  roof.position.set(0,26,0);
+  group.add(roof);
+
+  const doorGeo = new THREE.BoxGeometry(8,14,1);
+  const door = new THREE.Mesh(doorGeo, doorMat);
+  door.position.set(0,7,-9.5);
+  group.add(door);
+
+  return group;
+}
+
+// ── WINDMILL BUILDER ──────────────────────────────────────────────────────────
+function buildWindmill(){
+  const group = new THREE.Group();
+  const towerMat = new THREE.MeshLambertMaterial({color:0xc0b090});
+  const sailMat  = new THREE.MeshLambertMaterial({color:0xd0c080, side:THREE.DoubleSide});
+
+  // Tower (tapered)
+  const towerGeo = new THREE.CylinderGeometry(3,5,35,8);
+  const tower = new THREE.Mesh(towerGeo, towerMat);
+  tower.position.set(0,17.5,0);
+  group.add(tower);
+
+  // Sails group (will be rotated)
+  const sailGroup = new THREE.Group();
+  sailGroup.position.set(0,33,5);
+  sailGroup.name = 'sails';
+
+  for(let i=0;i<4;i++){
+    const sailGeo = new THREE.PlaneGeometry(5,22);
+    const sail = new THREE.Mesh(sailGeo, sailMat);
+    sail.rotation.z = i*Math.PI/2;
+    sail.position.set(Math.cos(i*Math.PI/2)*11, Math.sin(i*Math.PI/2)*11, 0);
+    sailGroup.add(sail);
+  }
+  group.add(sailGroup);
+
+  return group;
+}
+
+// ── VILLAGE BUILDING BUILDER ──────────────────────────────────────────────────
+function buildBuilding(w,d,h,wallCol,roofCol,isChurch){
+  const group = new THREE.Group();
+  const wallMat = new THREE.MeshLambertMaterial({color:wallCol});
+  const roofMat = new THREE.MeshLambertMaterial({color:roofCol});
+
+  const wallGeo = new THREE.BoxGeometry(w,h,d);
+  const wall = new THREE.Mesh(wallGeo, wallMat);
+  wall.position.set(0,h/2,0);
+  wall.castShadow=true; wall.receiveShadow=true;
+  group.add(wall);
+
+  if(isChurch){
+    // Pyramid spire
+    const spireGeo = new THREE.ConeGeometry(Math.max(w,d)*0.6, 32, 4);
+    const spire = new THREE.Mesh(spireGeo, roofMat);
+    spire.position.set(0, h+16, 0);
+    spire.castShadow=true;
+    group.add(spire);
+  } else {
+    // Ridge roof
+    const roofGeo = new THREE.BoxGeometry(w+4, 8, d+4);
+    const roof = new THREE.Mesh(roofGeo, roofMat);
+    roof.position.set(0, h+4, 0);
+    roof.castShadow=true;
+    group.add(roof);
+  }
+  return group;
+}
+
+// ── TRENCH BUILDER ────────────────────────────────────────────────────────────
+function buildTrenchMesh(pts){
+  const group = new THREE.Group();
+  const earthMat = new THREE.MeshLambertMaterial({color:0x3a2a10});
+  const darkMat  = new THREE.MeshLambertMaterial({color:0x1a1004});
+  const woodMat  = new THREE.MeshLambertMaterial({color:0x5a3a18});
+  const bagMat   = new THREE.MeshLambertMaterial({color:0x4a3818});
+
+  const HALF=10, DEPTH=10;
+
+  for(let i=0;i<pts.length-1;i++){
+    const a=pts[i], b=pts[i+1];
+    const dx=b.wx-a.wx, dz=b.wz-a.wz;
+    const len=Math.sqrt(dx*dx+dz*dz)||1;
+    const nx=dz/len, nz=-dx/len;
+    const cx=(a.wx+b.wx)/2, cz=(a.wz+b.wz)/2;
+    const gy=tAt(cx,cz);
+
+    // Left wall
+    const lwGeo = new THREE.BoxGeometry(4, DEPTH, len);
+    const lw = new THREE.Mesh(lwGeo, earthMat);
+    lw.position.set(cx-nx*HALF, gy-DEPTH/2, cz-nz*HALF);
+    const angle = Math.atan2(dx,dz);
+    lw.rotation.y = angle;
+    group.add(lw);
+
+    // Right wall
+    const rwGeo = new THREE.BoxGeometry(4, DEPTH, len);
+    const rw = new THREE.Mesh(rwGeo, earthMat);
+    rw.position.set(cx+nx*HALF, gy-DEPTH/2, cz+nz*HALF);
+    rw.rotation.y = angle;
+    group.add(rw);
+
+    // Floor
+    const flGeo = new THREE.BoxGeometry(HALF*2, 2, len);
+    const fl = new THREE.Mesh(flGeo, darkMat);
+    fl.position.set(cx, gy-DEPTH, cz);
+    fl.rotation.y = angle;
+    group.add(fl);
+
+    // Sandbags on left lip
+    for(let s=0;s<Math.floor(len/16);s++){
+      const t=s/Math.floor(len/16);
+      const sx=a.wx+dx*t, sz=a.wz+dz*t;
+      const sGy=tAt(sx,sz);
+      const bagGeo = new THREE.SphereGeometry(3.5,4,3);
+      bagGeo.scale(1.5,0.65,1);
+      const bag = new THREE.Mesh(bagGeo, bagMat);
+      bag.position.set(sx-nx*(HALF+3), sGy+3, sz-nz*(HALF+3));
+      group.add(bag);
+    }
+
+    // Wooden struts every ~24 units
+    for(let s=0;s<=Math.floor(len/24);s++){
+      const t=s/Math.max(1,Math.floor(len/24));
+      const sx=a.wx+dx*t, sz=a.wz+dz*t;
+      const sGy=tAt(sx,sz);
+      // Posts
+      const postGeo = new THREE.BoxGeometry(1.5,DEPTH*.7,1.5);
+      [-1,1].forEach(side=>{
+        const post = new THREE.Mesh(postGeo, woodMat);
+        post.position.set(sx+side*nx*(HALF-5), sGy-DEPTH*.35, sz+side*nz*(HALF-5));
+        group.add(post);
+      });
+    }
+  }
+  return group;
+}
+
+// ── CRATER BUILDER ────────────────────────────────────────────────────────────
+function buildCrater(r){
+  const geo = new THREE.RingGeometry(r*0.2, r, 12);
+  geo.rotateX(-Math.PI/2);
+  const mat = new THREE.MeshLambertMaterial({color:0x2a1808, side:THREE.DoubleSide});
+  return new THREE.Mesh(geo, mat);
+}
+
+// ── RIVER ────────────────────────────────────────────────────────────────────
+function buildRiverMesh(pts){
+  const group = new THREE.Group();
+  const waterMat = new THREE.MeshLambertMaterial({color:0x3a6890});
+  const bankMat  = new THREE.MeshLambertMaterial({color:0x3a5028});
+  const HALF=12, DEPTH=5;
+
+  for(let i=0;i<pts.length-1;i++){
+    const a=pts[i], b=pts[i+1];
+    const dx=b.wx-a.wx, dz=b.wz-a.wz;
+    const len=Math.sqrt(dx*dx+dz*dz)||1;
+    const nx=dz/len, nz=-dx/len;
+    const cx=(a.wx+b.wx)/2, cz=(a.wz+b.wz)/2;
+    const gy=tAt(cx,cz);
+    const angle=Math.atan2(dx,dz);
+
+    // Water surface
+    const wGeo=new THREE.PlaneGeometry(HALF*2-6,len);
+    wGeo.rotateX(-Math.PI/2);
+    const w=new THREE.Mesh(wGeo, waterMat);
+    w.position.set(cx, gy-DEPTH+0.2, cz);
+    w.rotation.y=angle;
+    group.add(w);
+
+    // Bank slopes
+    [-1,1].forEach(side=>{
+      const bGeo=new THREE.BoxGeometry(4,DEPTH,len);
+      const bank=new THREE.Mesh(bGeo, bankMat);
+      bank.position.set(cx+side*nx*(HALF-3), gy-DEPTH/2, cz+side*nz*(HALF-3));
+      bank.rotation.y=angle;
+      group.add(bank);
+    });
+  }
+  return group;
+}
+
+// ── CLOUD BUILDER ─────────────────────────────────────────────────────────────
+function buildCloud(rx,ry){
+  const group = new THREE.Group();
+  const mat = new THREE.MeshLambertMaterial({
+    color:0xf0f0f4, transparent:true, opacity:0.88, fog:false
+  });
+  const puffs=[
+    {x:0,y:0,r:ry},
+    {x:rx*0.4,y:-ry*0.17,r:ry*0.68},
+    {x:-rx*0.34,y:-ry*0.13,r:ry*0.62},
+    {x:rx*0.65,y:0.05,r:ry*0.72},
+    {x:-rx*0.58,y:0.04,r:ry*0.68},
+    {x:rx*0.15,y:-ry*0.26,r:ry*0.48},
+  ];
+  puffs.forEach(p=>{
+    const geo=new THREE.SphereGeometry(p.r,6,5);
+    geo.scale(rx/ry,1,rx/ry*0.7);
+    const mesh=new THREE.Mesh(geo,mat);
+    mesh.position.set(p.x,p.y*ry,0);
+    group.add(mesh);
+  });
+  return group;
+}
+
+// ── BULLET / EXPLOSION OBJECTS ────────────────────────────────────────────────
+const bulletGeo  = new THREE.SphereGeometry(1.5,4,3);
+const bulletMat  = new THREE.MeshBasicMaterial({color:0xd8b840});
+const ebulletMat = new THREE.MeshBasicMaterial({color:0xe03020});
+const sparkMat   = new THREE.MeshBasicMaterial({color:0xff8830});
+
+function makeBulletMesh(isEnemy){
+  return new THREE.Mesh(bulletGeo.clone(), isEnemy ? ebulletMat.clone() : bulletMat.clone());
+}
+
+// ── BOMB MESH ────────────────────────────────────────────────────────────────
+function makeBombMesh(){
+  const group=new THREE.Group();
+  const bodyGeo=new THREE.SphereGeometry(4,8,6);
+  bodyGeo.scale(3.5,1,1);
+  const bodyMat=new THREE.MeshLambertMaterial({color:0x2a2818});
+  const body=new THREE.Mesh(bodyGeo,bodyMat);
+  group.add(body);
+
+  const noseConeGeo=new THREE.ConeGeometry(4,8,8);
+  noseConeGeo.rotateZ(-Math.PI/2);
+  const nose=new THREE.Mesh(noseConeGeo,new THREE.MeshLambertMaterial({color:0x1a1608}));
+  nose.position.set(14,0,0);
+  group.add(nose);
+
+  // Fins
+  const finMat=new THREE.MeshLambertMaterial({color:0x2a2818, side:THREE.DoubleSide});
+  for(let i=0;i<3;i++){
+    const finGeo=new THREE.PlaneGeometry(8,7);
+    const fin=new THREE.Mesh(finGeo,finMat);
+    fin.rotation.x=i*Math.PI*2/3;
+    fin.position.set(-8,Math.sin(i*Math.PI*2/3)*6,Math.cos(i*Math.PI*2/3)*6);
+    group.add(fin);
+  }
+  group.scale.setScalar(0.6);
+  return group;
+}
+
+// ── PARTICLE SYSTEM ───────────────────────────────────────────────────────────
+class ParticleSystem {
+  constructor(){
+    this.particles=[];
+    this.geo=new THREE.BufferGeometry();
+    this.maxP=1200;
+    this.positions=new Float32Array(this.maxP*3);
+    this.colors=new Float32Array(this.maxP*3);
+    this.sizes=new Float32Array(this.maxP);
+    this.geo.setAttribute('position',new THREE.BufferAttribute(this.positions,3));
+    this.geo.setAttribute('color',new THREE.BufferAttribute(this.colors,3));
+    this.geo.setAttribute('size',new THREE.BufferAttribute(this.sizes,1));
+    this.mat=new THREE.PointsMaterial({
+      size:6, vertexColors:true,
+      transparent:true, opacity:0.88,
+      sizeAttenuation:true, depthWrite:false
+    });
+    this.points=new THREE.Points(this.geo,this.mat);
+    scene.add(this.points);
+  }
+  spawn(pos,big){
+    const n=big?48:15;
+    for(let i=0;i<n;i++){
+      const spd=rnd(1,big?7:3.5);
+      const h=rndI(10,40), s=rndI(50,80), l=rndI(38,65);
+      const col=new THREE.Color(`hsl(${h},${s}%,${l}%)`);
+      this.particles.push({
+        x:pos.x,y:pos.y,z:pos.z,
+        vx:rnd(-1,1)*spd, vy:rnd(-1,1)*spd, vz:rnd(-1,1)*spd,
+        life:1, dec:rnd(0.018,0.044),
+        r:rnd(1.5,big?5:3)*3,
+        cr:col.r, cg:col.g, cb:col.b
+      });
+    }
+    // Smoke puffs
+    for(let i=0;i<(big?7:3);i++){
+      const spd=rnd(0.4,1.5);
+      this.particles.push({
+        x:pos.x,y:pos.y,z:pos.z,
+        vx:rnd(-1,1)*spd, vy:rnd(0.2,1)*spd, vz:rnd(-1,1)*spd,
+        life:0.6, dec:rnd(0.007,0.015),
+        r:rnd(big?7:3, big?19:10)*3,
+        cr:0.14+rnd(0,0.24), cg:0.14+rnd(0,0.24), cb:0.14+rnd(0,0.24)
+      });
+    }
+  }
+  spawnExhaust(pos){
+    this.particles.push({
+      x:pos.x+rnd(-2,2), y:pos.y+rnd(-2,2), z:pos.z+rnd(-2,2),
+      vx:rnd(-0.3,0.3), vy:rnd(0.1,0.4), vz:rnd(-0.3,0.3),
+      life:0.38, dec:rnd(0.04,0.08),
+      r:rnd(6,15), cr:0.47, cg:0.43, cb:0.37
+    });
+  }
+  update(){
+    this.particles=this.particles.filter(p=>{
+      p.x+=p.vx; p.y+=p.vy; p.z+=p.vz;
+      p.vy-=0.055;
+      p.life-=p.dec;
+      return p.life>0;
+    });
+    const cnt=Math.min(this.particles.length, this.maxP);
+    for(let i=0;i<cnt;i++){
+      const p=this.particles[i];
+      this.positions[i*3]=p.x; this.positions[i*3+1]=p.y; this.positions[i*3+2]=p.z;
+      this.colors[i*3]=p.cr*p.life; this.colors[i*3+1]=p.cg*p.life; this.colors[i*3+2]=p.cb*p.life;
+      this.sizes[i]=p.r*p.life;
+    }
+    for(let i=cnt;i<this.maxP;i++){
+      this.positions[i*3]=0; this.positions[i*3+1]=-9999; this.positions[i*3+2]=0;
+      this.sizes[i]=0;
+    }
+    this.geo.attributes.position.needsUpdate=true;
+    this.geo.attributes.color.needsUpdate=true;
+    this.geo.attributes.size.needsUpdate=true;
+  }
+}
+
+// ── GAME STATE ────────────────────────────────────────────────────────────────
+const smkEl=document.getElementById('smk');
+const firEl=document.getElementById('fir');
+const hpfill=document.getElementById('hpfill');
+const hptxt=document.getElementById('hptxt');
+const killsEl=document.getElementById('kills');
+const staEl=document.getElementById('sta');
+const bwarnEl=document.getElementById('bwarn');
+const spdEl=document.getElementById('spd');
+const sov=document.getElementById('sov');
+const dov=document.getElementById('dov');
+
+let running=false, kills=0, hp=MAX_HP;
+let lf=0, lb=0, firing=false;
+const K={};
+const kp=k=>K[k.toLowerCase()]===true;
+
+// Player state (Three.js Vector3 + Quaternion)
+const pl = {
+  pos: new THREE.Vector3(0,130,1800),
+  fwd: new THREE.Vector3(0,0,1),
+  up:  new THREE.Vector3(0,1,0),
+  rt:  new THREE.Vector3(1,0,0),
+  spd: 3.2,
+  mesh: null
+};
+let aileronAngle=0;
+let windmillAngle=0;
+
+// Arrays of active objects
+let enemies=[], bullets=[], ebullets=[], bombs=[], crashers=[], tankObjs=[];
+let particleSys=null;
+let balloonMeshes=[], balloonData=[];
+let windmillMeshes=[], treeMeshes=[];
+let cloudMeshes=[], cloudData=[];
+let trenchGroup=null, riverGroup=null, craterGroup=null;
+let playerMesh=null, enemyMeshPool=[];
+
+// ── WORLD BUILD ───────────────────────────────────────────────────────────────
+function clearScene(){
+  // Remove all game-specific objects
+  [
+    ...enemies.map(e=>e.mesh),
+    ...bullets.map(b=>b.mesh),
+    ...ebullets.map(b=>b.mesh),
+    ...bombs.map(b=>b.mesh),
+    ...crashers.map(c=>c.mesh),
+    ...tankObjs.map(t=>t.mesh),
+    ...balloonMeshes,
+    ...windmillMeshes,
+    ...treeMeshes,
+    ...cloudMeshes,
+  ].forEach(m=>{if(m)scene.remove(m);});
+
+  if(playerMesh) scene.remove(playerMesh);
+  if(trenchGroup) scene.remove(trenchGroup);
+  if(riverGroup)  scene.remove(riverGroup);
+  if(craterGroup) scene.remove(craterGroup);
+
+  enemies=[]; bullets=[]; ebullets=[]; bombs=[]; crashers=[]; tankObjs=[];
+  balloonMeshes=[]; balloonData=[];
+  windmillMeshes=[]; treeMeshes=[]; cloudMeshes=[];
+  if(particleSys){ scene.remove(particleSys.points); particleSys=null; }
+}
+
+function buildWorld(){
+  particleSys = new ParticleSystem();
+
+  // Player plane
+  playerMesh = buildBiplane(true);
+  scene.add(playerMesh);
+  pl.mesh = playerMesh;
+
+  // Tanks
+  for(let t=0;t<20;t++){
+    const isAlly=Math.random()<0.5;
+    const mesh=buildTank(isAlly);
+    const x=rnd(-BX+150,BX-150);
+    const z=rnd(BZMIN+300,BZMAX-300);
+    const gy=tAt(x,z);
+    mesh.position.set(x,gy,z);
+    const yaw=rnd(0,Math.PI*2);
+    mesh.rotation.y=yaw;
+    scene.add(mesh);
+
+    // Health bar sprite
+    const canvas2=document.createElement('canvas');
+    canvas2.width=64; canvas2.height=8;
+    const hbCtx=canvas2.getContext('2d');
+    hbCtx.fillStyle='#440000'; hbCtx.fillRect(0,0,64,8);
+    hbCtx.fillStyle='#22aa00'; hbCtx.fillRect(0,0,64,8);
+    const tex=new THREE.CanvasTexture(canvas2);
+    const hbMat=new THREE.SpriteMaterial({map:tex,depthTest:false});
+    const hb=new THREE.Sprite(hbMat);
+    hb.scale.set(20,2.5,1);
+    hb.position.set(0,12,0);
+    mesh.add(hb);
+
+    tankObjs.push({
+      mesh, isAlly, hp:100, maxHp:100,
+      spd:rnd(0.12,0.28),
+      yaw, turnRate:rnd(0.004,0.012)*(Math.random()<0.5?1:-1),
+      hbCtx, hbTex:tex
+    });
+  }
+
+  // Balloons
+  const balloonSpots=[
+    {x:-600,z:BZMAX-120},{x:0,z:BZMAX-120},{x:600,z:BZMAX-120},
+    {x:-600,z:BZMIN+120},{x:0,z:BZMIN+120},{x:600,z:BZMIN+120},
+    {x:BX-120,z:1200},{x:BX-120,z:2400},
+    {x:-BX+120,z:1200},{x:-BX+120,z:2400}
+  ];
+  balloonSpots.forEach(p=>{
+    const mesh=buildBalloon();
+    const gy=tAt(p.x,p.z);
+    const alt=rnd(180,240);
+    mesh.position.set(p.x,gy+alt,p.z);
+    scene.add(mesh);
+    balloonMeshes.push(mesh);
+    balloonData.push({x:p.x,z:p.z,groundY:gy,altitude:alt,swayPhase:rnd(0,Math.PI*2)});
+
+    // Mooring cable
+    const cablePts=[
+      new THREE.Vector3(p.x,gy+alt,p.z),
+      new THREE.Vector3(p.x,gy+2,p.z)
+    ];
+    const cableGeo=new THREE.BufferGeometry().setFromPoints(cablePts);
+    const cableMat=new THREE.LineBasicMaterial({color:0x4a3a28,opacity:0.85,transparent:true});
+    scene.add(new THREE.Line(cableGeo,cableMat));
+  });
+
+  // Windmills
+  [{x:300,z:600},{x:-800,z:1800},{x:1200,z:2600},{x:-300,z:2800}].forEach(s=>{
+    const mesh=buildWindmill();
+    const gy=tAt(s.x,s.z);
+    mesh.position.set(s.x,gy,s.z);
+    scene.add(mesh);
+    windmillMeshes.push(mesh);
+  });
+
+  // Trees
+  const treeClusters=[
+    {wx:-1400,wz:300,n:18},{wx:1300,wz:500,n:16},{wx:-1200,wz:3200,n:18},{wx:1400,wz:3000,n:16},
+    {wx:-600,wz:700,n:12},{wx:800,wz:900,n:11},{wx:-500,wz:1800,n:13},{wx:700,wz:2100,n:12},
+    {wx:-900,wz:2600,n:15},{wx:1000,wz:2700,n:13},{wx:200,wz:400,n:9},{wx:-200,wz:3000,n:9},
+    {wx:-700,wz:1500,n:11},{wx:600,wz:3200,n:12},{wx:400,wz:1600,n:8},{wx:-1000,wz:1200,n:10},
+  ];
+  treeClusters.forEach(tc=>{
+    for(let i=0;i<tc.n;i++){
+      const x=clp(tc.wx+rnd(-150,150),-BX+50,BX-50);
+      const z=clp(tc.wz+rnd(-120,120),BZMIN+50,BZMAX-50);
+      const r=rnd(4,9), h=rnd(10,20);
+      const mesh=buildTree(r,h);
+      const gy=tAt(x,z);
+      mesh.position.set(x,gy,z);
+      scene.add(mesh);
+      treeMeshes.push(mesh);
+    }
+  });
+
+  // Barns
+  const barnSpots=[{x:-600,z:800},{x:700,z:500},{x:-900,z:2200},{x:1100,z:2800},{x:-400,z:3000},{x:900,z:1200}];
+  barnSpots.forEach(s=>{
+    const x=s.x+rnd(-40,40), z=s.z+rnd(-40,40);
+    const gy=tAt(x,z);
+    const mesh=buildBarn();
+    mesh.position.set(x,gy,z);
+    mesh.rotation.y=rnd(0,Math.PI*2);
+    scene.add(mesh);
+  });
+
+  // Village
+  const cx=0, cz=BZMAX/2;
+  const villageDefs=[
+    {dx:0,dz:0,w:22,d:18,h:28,wc:0x8a8070,rc:0x4a4840,isChurch:true},
+    {dx:-55,dz:-20,w:18,d:14,h:12,wc:0xc8c0a8,rc:0x7a3018,isChurch:false},
+    {dx:44,dz:-18,w:16,d:13,h:11,wc:0xbeb8a0,rc:0x6a2810,isChurch:false},
+    {dx:-58,dz:18,w:20,d:14,h:12,wc:0xc4bca4,rc:0x8a4020,isChurch:false},
+    {dx:46,dz:16,w:18,d:14,h:11,wc:0xc0b8a0,rc:0x7a3820,isChurch:false},
+    {dx:-20,dz:40,w:16,d:12,h:10,wc:0xbab2a0,rc:0x6a3018,isChurch:false},
+    {dx:14,dz:42,w:18,d:13,h:11,wc:0xc2baa8,rc:0x7a2818,isChurch:false},
+    {dx:-75,dz:4,w:14,d:12,h:10,wc:0xc8c0a4,rc:0x883820,isChurch:false},
+    {dx:62,dz:4,w:14,d:12,h:10,wc:0xbfb8a0,rc:0x7a3020,isChurch:false},
+    {dx:-42,dz:-48,w:16,d:13,h:11,wc:0xc6bea8,rc:0x6a2c18,isChurch:false},
+    {dx:28,dz:-46,w:16,d:12,h:10,wc:0xc2ba9c,rc:0x7a3818,isChurch:false},
+  ];
+  villageDefs.forEach(b=>{
+    const x=cx+b.dx, z=cz+b.dz;
+    const gy=tAt(x,z);
+    const mesh=buildBuilding(b.w,b.d,b.h,b.wc,b.rc,b.isChurch);
+    mesh.position.set(x,gy,z);
+    scene.add(mesh);
+  });
+
+  // Trenches
+  trenchGroup=new THREE.Group();
+  for(let t=0;t<6;t++){
+    const baseZ=BZMIN+300+t*(BZMAX-600)/5;
+    const pts=[];
+    let wx=-BX;
+    while(wx<BX){pts.push({wx,wz:baseZ+rnd(-120,120)});wx+=rnd(60,160);}
+    pts.push({wx:BX,wz:baseZ+rnd(-80,80)});
+    const tmesh=buildTrenchMesh(pts);
+    trenchGroup.add(tmesh);
+  }
+  scene.add(trenchGroup);
+
+  // Craters
+  craterGroup=new THREE.Group();
+  for(let t=0;t<6;t++){
+    const baseZ=BZMIN+300+t*(BZMAX-600)/5;
+    for(let c=0;c<8;c++){
+      const x=rnd(-BX+100,BX-100), z=baseZ+rnd(-200,200);
+      const gy=tAt(x,z);
+      const r=rnd(8,22);
+      const mesh=buildCrater(r);
+      mesh.position.set(x,gy+0.4,z);
+      craterGroup.add(mesh);
+    }
+  }
+  scene.add(craterGroup);
+
+  // River
+  const riverPts=[];
+  let rwx=-BX, rwz=2400;
+  while(rwx<BX+100){riverPts.push({wx:rwx,wz:rwz});rwx+=80;rwz+=rnd(-30,30);}
+  riverGroup=buildRiverMesh(riverPts);
+  scene.add(riverGroup);
+
+  // Clouds
+  for(let i=0;i<28;i++){
+    const rx=rnd(70,190), ry=rnd(22,60);
+    const mesh=buildCloud(rx,ry);
+    mesh.position.set(rnd(-BX,BX), rnd(220,360), rnd(BZMIN,BZMAX));
+    scene.add(mesh);
+    cloudMeshes.push(mesh);
+    cloudData.push({rx,ry});
+  }
+
+  // Spawn initial enemies
+  for(let i=0;i<8;i++) spawnEnemy();
+}
+
+// ── PLAYER PLANE UPDATE ───────────────────────────────────────────────────────
+const _tmpV = new THREE.Vector3();
+const _worldUp = new THREE.Vector3(0,1,0);
+
+function rotVec(v,axis,angle){
+  // Rodrigues rotation
+  const c=Math.cos(angle), s=Math.sin(angle);
+  const k=axis.clone().normalize();
+  return v.clone().multiplyScalar(c)
+    .add(k.clone().cross(v).multiplyScalar(s))
+    .add(k.clone().multiplyScalar(k.dot(v)*(1-c)));
+}
+
+function updatePlayer(){
+  const boost=kp('shift');
+  const spd=boost?7:3.2;
+  pl.spd=spd;
+  spdEl.textContent=boost?'BOOST':'Normal Speed';
+
+  const PR=0.028, RR=0.038, YR=0.020;
+
+  if(kp('w')){
+    pl.fwd=rotVec(pl.fwd,pl.rt,-PR).normalize();
+    pl.up=rotVec(pl.up,pl.rt,-PR).normalize();
+  }
+  if(kp('s')){
+    pl.fwd=rotVec(pl.fwd,pl.rt,+PR).normalize();
+    pl.up=rotVec(pl.up,pl.rt,+PR).normalize();
+  }
+  if(kp('a')){
+    pl.up=rotVec(pl.up,pl.fwd,-RR).normalize();
+    pl.rt=rotVec(pl.rt,pl.fwd,-RR).normalize();
+    pl.fwd=rotVec(pl.fwd,_worldUp,-YR).normalize();
+    pl.rt=rotVec(pl.rt,_worldUp,-YR).normalize();
+  }
+  if(kp('d')){
+    pl.up=rotVec(pl.up,pl.fwd,+RR).normalize();
+    pl.rt=rotVec(pl.rt,pl.fwd,+RR).normalize();
+    pl.fwd=rotVec(pl.fwd,_worldUp,+YR).normalize();
+    pl.rt=rotVec(pl.rt,_worldUp,+YR).normalize();
+  }
+
+  // Auto-level roll
+  if(!kp('a')&&!kp('d')){
+    const b=0.018;
+    pl.up.lerp(_worldUp,b).normalize();
+  }
+
+  // Re-orthogonalize
+  pl.rt.crossVectors(pl.fwd,pl.up).normalize();
+  pl.up.crossVectors(pl.rt,pl.fwd).normalize();
+
+  // Aileron visual
+  const tAile=kp('a')?-1:kp('d')?1:0;
+  aileronAngle+=(tAile-aileronAngle)*0.15;
+
+  // Move
+  const np=pl.pos.clone().addScaledVector(pl.fwd,spd);
+  if(np.x<-BX){np.x=-BX; pl.fwd.x=-pl.fwd.x;}
+  if(np.x>BX) {np.x=BX;  pl.fwd.x=-pl.fwd.x;}
+  if(np.z<BZMIN){np.z=BZMIN; pl.fwd.z=-pl.fwd.z;}
+  if(np.z>BZMAX){np.z=BZMAX; pl.fwd.z=-pl.fwd.z;}
+  pl.pos.copy(np);
+
+  // Ground crash
+  const groundHere=tAt(pl.pos.x,pl.pos.z)+10;
+  if(pl.pos.y<=groundHere){ die(); return; }
+  pl.pos.y=clp(pl.pos.y,groundHere,680);
+
+  // Border warning
+  bwarnEl.style.display=(pl.pos.x<-BX+WM||pl.pos.x>BX-WM||pl.pos.z<BZMIN+WM||pl.pos.z>BZMAX-WM)?'block':'none';
+
+  // Update mesh transform
+  const mat=new THREE.Matrix4();
+  mat.makeBasis(pl.rt.clone().negate(),pl.up,pl.fwd.clone());
+  playerMesh.setRotationFromMatrix(mat);
+  playerMesh.position.copy(pl.pos);
+
+  // Propeller spin
+  const prop=playerMesh.getObjectByName('propeller');
+  if(prop) prop.rotation.z+=boost?0.6:0.35;
+
+  // Aileron visual deflection
+  const la=playerMesh.getObjectByName('leftAileron');
+  const ra=playerMesh.getObjectByName('rightAileron');
+  if(la) la.rotation.z=aileronAngle*0.4;
+  if(ra) ra.rotation.z=-aileronAngle*0.4;
+
+  // Exhaust
+  const tailPos=pl.pos.clone().addScaledVector(pl.fwd,-44*0.55);
+  if(Math.random()<0.6) particleSys.spawnExhaust(tailPos);
+}
+
+// ── CAMERA UPDATE ─────────────────────────────────────────────────────────────
+function updateCamera(){
+  const camOffset=pl.fwd.clone().multiplyScalar(-120).add(pl.up.clone().multiplyScalar(38));
+  const camPos=pl.pos.clone().add(camOffset);
+  const lookAt=pl.pos.clone().addScaledVector(pl.fwd,30);
+  camera.position.copy(camPos);
+  camera.up.copy(pl.up);
+  camera.lookAt(lookAt);
+}
+
+// ── ENEMY AI ──────────────────────────────────────────────────────────────────
+function spawnEnemy(){
+  if(enemies.length>=12) return;
+  const mesh=buildBiplane(false);
+  const yaw=rnd(0,Math.PI*2);
+  const ef=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));
+  const pos=new THREE.Vector3(rnd(-BX+100,BX-100),rnd(80,220),rnd(BZMIN+100,BZMAX-100));
+  mesh.position.copy(pos);
+  scene.add(mesh);
+  enemies.push({
+    mesh, pos,
+    fwd:ef.clone(), up:new THREE.Vector3(0,1,0),
+    rt:new THREE.Vector3().crossVectors(ef,new THREE.Vector3(0,1,0)).normalize(),
+    spd:3.2, hp:220,
+    ls:0, scd:rndI(1800,3000),
+    aileronAngle:0,
+    patrolYaw:yaw, patrolTimer:0
+  });
+}
+
+function updateEnemies(now){
+  const E_PR=0.028,E_RR=0.038,E_YR=0.020;
+
+  enemies=enemies.filter(e=>{
+    const dist=e.pos.distanceTo(pl.pos);
+    const aggroed=dist<AGGRO_RADIUS;
+
+    if(aggroed){
+      const toP=pl.pos.clone().sub(e.pos).normalize();
+      const facingPlayer=e.fwd.dot(toP);
+      const playerBehind=facingPlayer<0.2&&dist<300;
+
+      let desiredFwd;
+      if(playerBehind){
+        const side=Math.sin(e.patrolYaw*7)>0?1:-1;
+        desiredFwd=e.rt.clone().multiplyScalar(side).add(e.fwd.clone().multiplyScalar(0.3)).normalize();
+      } else {
+        desiredFwd=toP;
+      }
+
+      // Pitch: same as player W/S
+      const pitchErr=desiredFwd.dot(e.up);
+      if(Math.abs(pitchErr)>0.02){
+        const pdir=pitchErr>0?E_PR:-E_PR;
+        e.fwd=rotVec(e.fwd,e.rt,pdir).normalize();
+        e.up=rotVec(e.up,e.rt,pdir).normalize();
+      }
+
+      // Yaw/roll: same incremental steps as player A/D every frame
+      const yawErr=desiredFwd.dot(e.rt);
+      const yd=clp(yawErr,-1,1);
+      e.up=rotVec(e.up,e.fwd,yd*E_RR).normalize();
+      e.rt=rotVec(e.rt,e.fwd,yd*E_RR).normalize();
+      e.fwd=rotVec(e.fwd,_worldUp,yd*E_YR).normalize();
+      e.rt=rotVec(e.rt,_worldUp,yd*E_YR).normalize();
+
+      // Auto-level when flying straight, same as player
+      if(Math.abs(yd)<0.02){
+        e.up.lerp(_worldUp,0.018).normalize();
+      }
+
+      // Re-orthogonalize exactly like player
+      e.rt.crossVectors(e.fwd,e.up).normalize();
+      e.up.crossVectors(e.rt,e.fwd).normalize();
+
+      e.aileronAngle=clp(e.aileronAngle+(yd-e.aileronAngle)*0.1,-1,1);
+
+      // Fire
+      if(facingPlayer>0.7&&now-e.ls>e.scd){
+        e.ls=now;
+        const aim=pl.pos.clone().sub(e.pos).normalize();
+        aim.x+=rnd(-0.1,0.1); aim.y+=rnd(-0.1,0.1); aim.z+=rnd(-0.1,0.1);
+        aim.normalize();
+        const m=makeBulletMesh(true);
+        m.position.copy(e.pos);
+        scene.add(m);
+        ebullets.push({mesh:m, p:e.pos.clone(), v:aim.multiplyScalar(10), life:100});
+      }
+    } else {
+      // Patrol: steer toward patrolYaw using same A/D rotation as player
+      e.patrolTimer--;
+      if(e.patrolTimer<=0){
+        e.patrolTimer=rndI(80,200);
+        e.patrolYaw+=rnd(-0.6,0.6);
+      }
+      const pf=new THREE.Vector3(Math.sin(e.patrolYaw),0,Math.cos(e.patrolYaw));
+      const yawErr=pf.dot(e.rt);
+      const yd=clp(yawErr,-1,1);
+      e.up=rotVec(e.up,e.fwd,yd*E_RR).normalize();
+      e.rt=rotVec(e.rt,e.fwd,yd*E_RR).normalize();
+      e.fwd=rotVec(e.fwd,_worldUp,yd*E_YR).normalize();
+      e.rt=rotVec(e.rt,_worldUp,yd*E_YR).normalize();
+
+      // Auto-level when flying straight
+      if(Math.abs(yd)<0.02){
+        e.up.lerp(_worldUp,0.018).normalize();
+      }
+
+      // Re-orthogonalize exactly like player
+      e.rt.crossVectors(e.fwd,e.up).normalize();
+      e.up.crossVectors(e.rt,e.fwd).normalize();
+
+      e.aileronAngle=clp(e.aileronAngle+(yd-e.aileronAngle)*0.1,-1,1);
+    }
+
+    // Move
+    e.pos.addScaledVector(e.fwd,e.spd);
+    e.pos.x=clp(e.pos.x,-BX+40,BX-40);
+    e.pos.z=clp(e.pos.z,BZMIN+40,BZMAX-40);
+
+    // Ground
+    const eGround=tAt(e.pos.x,e.pos.z)+8;
+    if(e.pos.y<=eGround){
+      startCrash(e);
+      return false;
+    }
+    e.pos.y=clp(e.pos.y,eGround,310);
+
+    // Collision with player
+    if(e.pos.distanceTo(pl.pos)<32){
+      dmg(110);
+      particleSys.spawn(e.pos,true);
+      scene.remove(e.mesh);
+      return false;
+    }
+
+    // Update mesh
+    const mat=new THREE.Matrix4();
+    mat.makeBasis(e.rt.clone().negate(),e.up,e.fwd.clone());
+    e.mesh.setRotationFromMatrix(mat);
+    e.mesh.position.copy(e.pos);
+
+    // Propeller spin
+    const prop=e.mesh.getObjectByName('propeller');
+    if(prop) prop.rotation.z+=0.35;
+
+    return true;
+  });
+}
+
+// ── CRASH PHYSICS ─────────────────────────────────────────────────────────────
+function startCrash(e){
+  crashers.push({
+    mesh:e.mesh,
+    pos:e.pos.clone(),
+    fwd:e.fwd.clone(), up:e.up.clone(), rt:e.rt.clone(),
+    vy:-0.5,
+    spinR:rnd(0.04,0.08)*(Math.random()<0.5?1:-1),
+    life:180, smk:0
+  });
+}
+
+function updateCrashers(){
+  crashers=crashers.filter(e=>{
+    e.life--;
+    const sy=Math.atan2(e.fwd.x,e.fwd.z)+e.spinR;
+    e.fwd.set(Math.sin(sy)*0.98, e.fwd.y-0.012, Math.cos(sy)*0.98).normalize();
+    e.rt.crossVectors(e.fwd,_worldUp).normalize();
+    e.up.crossVectors(e.rt,e.fwd).normalize();
+    e.vy-=0.08;
+    e.pos.y+=e.vy;
+    e.pos.x+=e.fwd.x*2.5;
+    e.pos.z+=e.fwd.z*2.5;
+    e.smk++;
+    if(e.smk%5===0){
+      for(let i=0;i<3;i++) particleSys.spawn(e.pos,false);
+    }
+    const mat=new THREE.Matrix4();
+    mat.makeBasis(e.rt.clone().negate(),e.up,e.fwd.clone());
+    e.mesh.setRotationFromMatrix(mat);
+    e.mesh.position.copy(e.pos);
+
+    if(e.pos.y<=tAt(e.pos.x,e.pos.z)+5||e.life<=0){
+      particleSys.spawn(e.pos,true);
+      kills++;
+      killsEl.textContent='Kills: '+kills;
+      scene.remove(e.mesh);
+      return false;
+    }
+    return true;
+  });
+}
+
+// ── BULLETS ───────────────────────────────────────────────────────────────────
+function shootPlayer(now){
+  if(now-lf<120) return;
+  lf=now;
+  const m=makeBulletMesh(false);
+  const bpos=pl.pos.clone().addScaledVector(pl.fwd,64*0.55);
+  m.position.copy(bpos);
+  scene.add(m);
+  bullets.push({mesh:m, p:bpos.clone(), v:pl.fwd.clone().multiplyScalar(15), life:85});
+  staEl.textContent='Firing\u2026';
+  setTimeout(()=>{if(running)staEl.textContent='Guns Ready';},80);
+}
+
+function updateBullets(){
+  bullets=bullets.filter(b=>{
+    b.p.add(b.v);
+    b.mesh.position.copy(b.p);
+    b.life--;
+    if(b.life<=0){ scene.remove(b.mesh); return false; }
+    for(let i=enemies.length-1;i>=0;i--){
+      if(b.p.distanceTo(enemies[i].pos)<30){
+        enemies[i].hp-=36+rndI(0,18);
+        if(enemies[i].hp<=0){
+          startCrash(enemies[i]);
+          enemies.splice(i,1);
+        } else {
+          particleSys.spawn(enemies[i].pos,false);
+        }
+        scene.remove(b.mesh);
+        return false;
+      }
+    }
+    return true;
+  });
+
+  ebullets=ebullets.filter(b=>{
+    b.p.add(b.v);
+    b.mesh.position.copy(b.p);
+    b.life--;
+    if(b.life<=0){ scene.remove(b.mesh); return false; }
+    if(b.p.distanceTo(pl.pos)<24){
+      dmg(38+rndI(0,24));
+      particleSys.spawn(pl.pos,false);
+      scene.remove(b.mesh);
+      return false;
+    }
+    return true;
+  });
+}
+
+// ── BOMBS ─────────────────────────────────────────────────────────────────────
+function dropBomb(now){
+  if(now-lb<4000){
+    staEl.textContent='Bomb: '+((4000-(now-lb))/1000).toFixed(1)+'s';
+    return;
+  }
+  lb=now;
+  const m=makeBombMesh();
+  m.position.copy(pl.pos);
+  scene.add(m);
+  const vel=pl.fwd.clone().multiplyScalar(pl.spd*0.8);
+  vel.y-=0.5;
+  bombs.push({mesh:m, p:pl.pos.clone(), v:vel, rotSpd:0.06});
+}
+
+function updateBombs(){
+  bombs=bombs.filter(b=>{
+    b.p.add(b.v);
+    b.v.y-=0.18;
+    b.mesh.position.copy(b.p);
+    b.mesh.rotation.x+=b.rotSpd;
+
+    if(b.p.y<=tAt(b.p.x,b.p.z)){
+      particleSys.spawn(b.p,true);
+      // Damage enemies
+      enemies.forEach((e,i)=>{
+        if(e.pos.distanceTo(b.p)<115){
+          e.hp-=175;
+          if(e.hp<=0){ startCrash(e); enemies.splice(i,1); }
+          else particleSys.spawn(e.pos,false);
+        }
+      });
+      // Damage tanks
+      tankObjs=tankObjs.filter(t=>{
+        const tp=new THREE.Vector3(t.mesh.position.x,t.mesh.position.y,t.mesh.position.z);
+        const td=tp.distanceTo(b.p);
+        if(td<40){ particleSys.spawn(tp,true); scene.remove(t.mesh); return false; }
+        if(td<80){ t.hp=Math.max(0,t.hp-t.maxHp*0.5); if(t.hp<=0){ particleSys.spawn(tp,true); scene.remove(t.mesh); return false; } }
+        return true;
+      });
+      scene.remove(b.mesh);
+      return false;
+    }
+    return true;
+  });
+}
+
+// ── TANK UPDATE ───────────────────────────────────────────────────────────────
+function updateTanks(){
+  tankObjs.forEach(t=>{
+    t.yaw+=t.turnRate;
+    const nx=clp(t.mesh.position.x+Math.sin(t.yaw)*t.spd,-BX+100,BX-100);
+    const nz=clp(t.mesh.position.z+Math.cos(t.yaw)*t.spd,BZMIN+100,BZMAX-100);
+    const gy=tAt(nx,nz);
+    t.mesh.position.set(nx,gy,nz);
+    t.mesh.rotation.y=t.yaw;
+
+    // Update health bar texture
+    const ratio=clp(t.hp/t.maxHp,0,1);
+    t.hbCtx.clearRect(0,0,64,8);
+    t.hbCtx.fillStyle='#440000'; t.hbCtx.fillRect(0,0,64,8);
+    t.hbCtx.fillStyle=ratio>0.5?'#22aa00':ratio>0.25?'#cc8800':'#cc1100';
+    t.hbCtx.fillRect(0,0,Math.round(64*ratio),8);
+    t.hbTex.needsUpdate=true;
+  });
+}
+
+// ── BALLOON UPDATE ────────────────────────────────────────────────────────────
+function updateBalloons(){
+  const t=Date.now()*0.0008;
+  balloonData.forEach((b,i)=>{
+    const sway=Math.sin(t+b.swayPhase)*4;
+    balloonMeshes[i].position.set(b.x+sway, b.groundY+b.altitude, b.z);
+  });
+}
+
+// ── WINDMILL UPDATE ───────────────────────────────────────────────────────────
+function updateWindmills(){
+  windmillAngle+=0.018;
+  windmillMeshes.forEach(m=>{
+    const sails=m.getObjectByName('sails');
+    if(sails) sails.rotation.z=windmillAngle;
+  });
+}
+
+// ── DAMAGE ────────────────────────────────────────────────────────────────────
+function dmg(n){
+  hp=Math.max(0,hp-n);
+  const r=hp/MAX_HP;
+  hpfill.style.width=(r*100)+'%';
+  hpfill.style.background=r>0.5?'linear-gradient(to right,#1e9e00,#6ac400)'
+    :r>0.25?'linear-gradient(to right,#a06000,#d49000)'
+    :'linear-gradient(to right,#a80000,#e02800)';
+  hptxt.textContent=Math.round(hp)+' / '+MAX_HP;
+  smkEl.style.opacity=r<0.6?((0.6-r)*1.8).toFixed(2):'0';
+  if(r<0.25) firEl.style.opacity='1';
+  if(hp<=0) die();
+}
+
+function die(){
+  if(!running) return;
+  running=false;
+  particleSys.spawn(pl.pos,true);
+  setTimeout(()=>{dov.style.display='flex';},1000);
+}
+
+// ── MAIN GAME START ───────────────────────────────────────────────────────────
+function startGame(){
+  sov.style.display='none';
+  dov.style.display='none';
+
+  // Reset state
+  hp=MAX_HP; kills=0; lf=0; lb=0; firing=false; aileronAngle=0; windmillAngle=0;
+  smkEl.style.opacity='0'; firEl.style.opacity='0';
+  hpfill.style.width='100%';
+  hpfill.style.background='linear-gradient(to right,#1e9e00,#6ac400)';
+  hptxt.textContent=MAX_HP+' / '+MAX_HP;
+  killsEl.textContent='Kills: 0';
+  staEl.textContent='Guns Ready';
+
+  pl.pos.set(0,130,BZMAX/2);
+  pl.fwd.set(0,0,1); pl.up.set(0,1,0); pl.rt.set(1,0,0);
+  pl.spd=3.2;
+
+  clearScene();
+  buildWorld();
+  running=true;
+}
+
+// ── MAIN LOOP ─────────────────────────────────────────────────────────────────
+let spawnT=0;
+
+function loop(now){
+  if(!running){ requestAnimationFrame(loop); return; }
+
+  updatePlayer();
+  if(!running){ requestAnimationFrame(loop); return; }
+
+  updateCamera();
+  updateEnemies(now);
+  updateCrashers();
+  updateBullets();
+  updateBombs();
+  updateTanks();
+  updateBalloons();
+  updateWindmills();
+  particleSys.update();
+
+  if(firing) shootPlayer(now);
+
+  if(now-spawnT>2600){ spawnT=now; spawnEnemy(); }
+  if(enemies.length===0&&crashers.length===0) spawnEnemy();
+
+  renderer.render(scene,camera);
+  requestAnimationFrame(loop);
+}
+
+// ── INPUT ─────────────────────────────────────────────────────────────────────
+const wrap=document.getElementById('wrap');
+
+function setK(k,v){ K[k.toLowerCase()]=v; }
+function clearK(){ for(const k in K) K[k]=false; firing=false; }
+
+window.addEventListener('keydown',e=>{
+  setK(e.key,true);
+  if(e.code==='Space'&&running){ e.preventDefault(); dropBomb(performance.now()); }
+},true);
+window.addEventListener('keyup',e=>{ setK(e.key,false); },true);
+window.addEventListener('blur',clearK,true);
+window.addEventListener('focusout',clearK,true);
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) clearK(); },true);
+
+wrap.addEventListener('mousedown',e=>{ if(e.button===0){ firing=true; wrap.focus(); } });
+wrap.addEventListener('mouseup',()=>{ firing=false; });
+wrap.addEventListener('mouseleave',()=>{ firing=false; });
+
+document.getElementById('sbtn').onclick=startGame;
+document.getElementById('rbtn').onclick=()=>{ dov.style.display='none'; startGame(); };
+
+// ── BOOT ─────────────────────────────────────────────────────────────────────
+// Build static scene elements once
+buildSky();
+buildGround();
+
+// Start render loop (shows start screen)
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
